@@ -340,6 +340,21 @@ class MainActivity : NativeActivity(), LuaInterface,
         device.epd.setEpdMode(rootView, mode, delay, x, y, width, height, null)
     }
 
+    /* Sony Direct-Handwriting (DHW) — kernel-level low-latency stylus path.
+     * Backed by SonyDhw which reflects into the SystemUtil class shipped
+     * alongside libSystemUtil.so. No-op on non-Sony devices. */
+    override fun stylusDhwAvailable(): Boolean =
+        org.koreader.launcher.device.sony.SonyDhw.isAvailable()
+    override fun stylusDhwEnable()  =
+        org.koreader.launcher.device.sony.SonyDhw.enable()
+    override fun stylusDhwDisable() =
+        org.koreader.launcher.device.sony.SonyDhw.disable()
+    override fun stylusDhwSetArea(x: Int, y: Int, width: Int, height: Int,
+                                  penWidthPx: Int, rotationDeg: Int) =
+        org.koreader.launcher.device.sony.SonyDhw.setArea(x, y, width, height, penWidthPx, rotationDeg)
+    override fun stylusDhwClearArea() =
+        org.koreader.launcher.device.sony.SonyDhw.clearArea()
+
     override fun enableFrontlightSwitch(): Boolean {
         return device.lights.enableFrontlightSwitch(this) == 1
     }

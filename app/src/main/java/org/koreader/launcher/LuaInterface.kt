@@ -14,6 +14,11 @@ interface LuaInterface {
     fun dumpLogs()
     fun einkUpdate(mode: Int)
     fun einkUpdate(mode: Int, delay: Long, x: Int, y: Int, width: Int, height: Int)
+    fun stylusDhwAvailable(): Boolean
+    fun stylusDhwEnable()
+    fun stylusDhwDisable()
+    fun stylusDhwSetArea(x: Int, y: Int, width: Int, height: Int, penWidthPx: Int, rotationDeg: Int)
+    fun stylusDhwClearArea()
     fun enableFrontlightSwitch(): Boolean
     fun extractAssets(): Boolean
     fun getBatteryLevel(): Int

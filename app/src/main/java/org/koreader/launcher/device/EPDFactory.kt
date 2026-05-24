@@ -13,6 +13,7 @@ import org.koreader.launcher.device.epd.OnyxEPDController
 import org.koreader.launcher.device.epd.OldTolinoEPDController
 import org.koreader.launcher.device.epd.NGL4EPDController
 import org.koreader.launcher.device.epd.RK3566EPDController
+import org.koreader.launcher.device.epd.sony.SonyEPDController
 
 import java.util.*
 
@@ -54,13 +55,18 @@ object EPDFactory {
                     RK3368EPDController()
                 }
 
+                DeviceInfo.Id.SONY_CP1,
+                -> {
+                    logController("Sony DPT (EPDHelper)")
+                    SonyEPDController()
+                }
+
                 DeviceInfo.Id.BOYUE_T65S,
                 DeviceInfo.Id.CREMA_0710C,
                 DeviceInfo.Id.JDREAD,
                 DeviceInfo.Id.LINFINY_ENOTE,
                 DeviceInfo.Id.NOOK,
                 DeviceInfo.Id.NOOK_GLPLUS,
-                DeviceInfo.Id.SONY_CP1,
                 DeviceInfo.Id.SONY_RP1,
                 -> {
                     logController("Nook/NTX")

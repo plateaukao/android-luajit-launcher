@@ -2379,6 +2379,73 @@ local function run(android_app_state)
         end
     end
 
+    --- Sony DPT Direct-Handwriting (kernel low-latency pen path).
+    -- All no-ops on non-Sony Android devices.
+    android.stylusDhwAvailable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "stylusDhwAvailable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    android.stylusDhwEnable = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusDhwEnable",
+                "()V"
+            )
+        end)
+    end
+
+    android.stylusDhwDisable = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusDhwDisable",
+                "()V"
+            )
+        end)
+    end
+
+    --- Register an allow-rect for kernel pen rendering.
+    -- @int x screen x of top-left
+    -- @int y screen y of top-left
+    -- @int w width
+    -- @int h height
+    -- @int pen_width pen stroke width in pixels (clamped >= 1)
+    -- @int rotation_deg display rotation in degrees (0 or 90)
+    android.stylusDhwSetArea = function(x, y, w, h, pen_width, rotation_deg)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusDhwSetArea",
+                "(IIIIII)V",
+                ffi.new("int32_t", x),
+                ffi.new("int32_t", y),
+                ffi.new("int32_t", w),
+                ffi.new("int32_t", h),
+                ffi.new("int32_t", pen_width),
+                ffi.new("int32_t", rotation_deg or 0)
+            )
+        end)
+    end
+
+    android.stylusDhwClearArea = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusDhwClearArea",
+                "()V"
+            )
+        end)
+    end
+
     android.runTest = function()
         JNI:context(android.app.activity.vm, function(jni)
             jni:callVoidMethod(
