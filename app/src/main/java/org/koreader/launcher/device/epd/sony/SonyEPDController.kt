@@ -83,16 +83,23 @@ class SonyEPDController : EPDInterface {
                             x: Int, y: Int, width: Int, height: Int,
                             epdMode: String?) {
         resolve()
-        val rect = Rect(x, y, x + width, y + height)
         try {
-            val invRect = invalidateRectMode
-            if (invRect != null) {
-                invRect.invoke(targetView, rect, mode)
-                return
-            }
+            // Prefer the NTX-style postInvalidate(delay, x, y, w, h, mode) overload
+            // when present — it's thread-safe. setEpdMode runs on KOReader's
+            // background render thread, so View.invalidate(Rect, int) (Sony's
+            // direct overload) throws CalledFromWrongThreadException.
             val invNtx = postInvalidateNtx
             if (invNtx != null) {
                 invNtx.invoke(targetView, delay, x, y, width, height, mode)
+                return
+            }
+            val invRect = invalidateRectMode
+            if (invRect != null) {
+                val rect = Rect(x, y, x + width, y + height)
+                targetView.post {
+                    try { invRect.invoke(targetView, rect, mode) }
+                    catch (e: Exception) { Log.e(TAG, "invalidate(Rect,int) failed", e) }
+                }
                 return
             }
             targetView.postInvalidateDelayed(delay, x, y, x + width, y + height)

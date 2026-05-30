@@ -19,6 +19,17 @@ interface LuaInterface {
     fun stylusDhwDisable()
     fun stylusDhwSetArea(x: Int, y: Int, width: Int, height: Int, penWidthPx: Int, rotationDeg: Int)
     fun stylusDhwClearArea()
+    fun stylusOverlayAvailable(): Boolean
+    fun stylusOverlayShow()
+    fun stylusOverlayHide()
+    fun stylusOverlayClear()
+    fun stylusOverlayPollStroke(): String
+    fun stylusOverlayInjectEvent(action: Int, x: Float, y: Float, erase: Boolean)
+    /** Set the pen width in pixels used by the overlay's userspace stroke render. */
+    fun stylusOverlaySetPenWidth(widthPx: Float)
+    /** True while the StylusView is rendering and KOReader native should NOT
+     *  commit page buffers (otherwise it wipes Java-rendered strokes). */
+    fun stylusOverlayOwnsSurface(): Boolean
     fun enableFrontlightSwitch(): Boolean
     fun extractAssets(): Boolean
     fun getBatteryLevel(): Int

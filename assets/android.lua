@@ -2466,6 +2466,92 @@ local function run(android_app_state)
         end)
     end
 
+    --- Sony stylus overlay: a transparent SurfaceView attached on top of
+    -- KOReader's NativeSurfaceView. Stroke capture + DU/GC16 rendering +
+    -- DHW kernel paint live entirely in Java (ported from sony_draw).
+    -- Lua's job is just enable/disable + draining completed strokes for
+    -- persistence.
+    android.stylusOverlayAvailable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "stylusOverlayAvailable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    android.stylusOverlayShow = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "stylusOverlayShow", "()V")
+        end)
+    end
+
+    android.stylusOverlayHide = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "stylusOverlayHide", "()V")
+        end)
+    end
+
+    android.stylusOverlayClear = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "stylusOverlayClear", "()V")
+        end)
+    end
+
+    --- Pull one completed stroke (returned as "x1,y1,x2,y2,..." or "").
+    -- Call repeatedly until "" to drain the queue.
+    android.stylusOverlayOwnsSurface = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "stylusOverlayOwnsSurface",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    android.stylusOverlayInjectEvent = function(action, x, y, erase)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusOverlayInjectEvent",
+                "(IFFZ)V",
+                ffi.new("int32_t", action),
+                ffi.new("float", x),
+                ffi.new("float", y),
+                ffi.new("int32_t", erase and 1 or 0)
+            )
+        end)
+    end
+
+    android.stylusOverlayPollStroke = function()
+        return JNI:context(android.app.activity.vm, function(jni)
+            local s = jni:callObjectMethod(
+                android.app.activity.clazz,
+                "stylusOverlayPollStroke",
+                "()Ljava/lang/String;"
+            )
+            return jni:to_string(s)
+        end)
+    end
+
+    --- Set the pen width (pixels) used by StylusView's per-segment render.
+    android.stylusOverlaySetPenWidth = function(width_px)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "stylusOverlaySetPenWidth",
+                "(F)V",
+                ffi.new("float", width_px)
+            )
+        end)
+    end
+
     android.runTest = function()
         JNI:context(android.app.activity.vm, function(jni)
             jni:callVoidMethod(

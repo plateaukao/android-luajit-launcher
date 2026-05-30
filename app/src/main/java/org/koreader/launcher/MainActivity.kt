@@ -22,6 +22,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.koreader.launcher.device.Device
+import org.koreader.launcher.device.DeviceInfo
 import org.koreader.launcher.dialog.LightDialog
 import org.koreader.launcher.extensions.*
 import java.io.File
@@ -55,7 +56,16 @@ class MainActivity : NativeActivity(), LuaInterface,
     private var splashScreen: Boolean = true
 
     // surface used on devices that need a view
-    private var view: NativeSurfaceView? = null
+    private var view: SurfaceView? = null
+    // On Sony DPT we stack two SurfaceViews matching sony_draw:
+    //   - `view` (NativeSurfaceView) on the bottom: KOReader's native page
+    //     renderer binds ANativeWindow to its Surface.
+    //   - `stylusOverlay` (StylusView) on top with setZOrderMediaOverlay,
+    //     TRANSLUCENT format. Its Surface is NOT bound to ANativeWindow, so
+    //     SurfaceHolder.lockCanvas works — that's how stroke pixels reach
+    //     the EPD via NOCONVERT_DU, and how DHW kernel pixels are
+    //     preserved between segments.
+    private var stylusOverlay: org.koreader.launcher.device.sony.StylusView? = null
     private class NativeSurfaceView(context: Context): SurfaceView(context),
         SurfaceHolder.Callback {
         init { holder.addCallback(this) }
@@ -105,6 +115,12 @@ class MainActivity : NativeActivity(), LuaInterface,
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Give SonyDhw a Context so its loader can extract
+        // /system/lib/libSystemUtil.so to filesDir before any DHW reflection
+        // call. Without the .so loaded, Sony's framework SystemUtil class is
+        // reachable but its native methods throw silently — DHW no-ops and
+        // strokes fall back to the slow userspace path.
+        org.koreader.launcher.device.sony.SonyDhw.setContext(this)
         assets = Assets()
         device = Device(this)
         timeout = Timeout()
@@ -120,13 +136,39 @@ class MainActivity : NativeActivity(), LuaInterface,
         val surfaceKind: String = if (device.needsView) {
             view = NativeSurfaceView(this)
 
-              // The following two lines brings SurfaceView to "top" in order for NGL4 refresh to work, should be compatible with other controllers
-            view?.setZOrderOnTop(true)
-            view?.holder?.setFormat(PixelFormat.TRANSPARENT)
+            if (DeviceInfo.ID == DeviceInfo.Id.SONY_CP1) {
+                // Sony DPT: native surface stays at default Z (punches hole,
+                // visible through window). StylusView overlay sits ON TOP
+                // with TRANSLUCENT format so transparent pixels let the
+                // page show through. Its Surface is NOT bound to
+                // ANativeWindow, so SurfaceHolder.lockCanvas works — that's
+                // how per-segment DU updates + GC16 finalize land on the
+                // EPD, and how DHW kernel pixels remain visible.
+                view?.holder?.setFormat(PixelFormat.TRANSPARENT)
+            } else {
+                // The following two lines brings SurfaceView to "top" in order for NGL4 refresh to work, should be compatible with other controllers
+                view?.setZOrderOnTop(true)
+                view?.holder?.setFormat(PixelFormat.TRANSPARENT)
+            }
 
             window.takeSurface(null)
             view?.holder?.addCallback(this)
-            setContentView(view)
+
+            if (DeviceInfo.ID == DeviceInfo.Id.SONY_CP1) {
+                stylusOverlay = org.koreader.launcher.device.sony.StylusView(this)
+                stylusOverlay?.setZOrderOnTop(true)
+                stylusOverlay?.holder?.setFormat(PixelFormat.TRANSLUCENT)
+                val frame = android.widget.FrameLayout(this)
+                val lp = android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT)
+                frame.addView(view, lp)
+                frame.addView(stylusOverlay, lp)
+                setContentView(frame)
+                Log.i(tag, "Sony: StylusView ZOnTop, NativeSurfaceView default Z")
+            } else {
+                setContentView(view)
+            }
             "SurfaceView"
         } else {
             "Native Content"
@@ -354,6 +396,72 @@ class MainActivity : NativeActivity(), LuaInterface,
         org.koreader.launcher.device.sony.SonyDhw.setArea(x, y, width, height, penWidthPx, rotationDeg)
     override fun stylusDhwClearArea() =
         org.koreader.launcher.device.sony.SonyDhw.clearArea()
+
+    // --- Sony stylus overlay (transparent SurfaceView ported from sony_draw) ---
+    private val pendingStrokes = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private var stylusListenerAttached = false
+
+    override fun stylusOverlayAvailable(): Boolean = stylusOverlay != null
+
+    @Volatile private var stylusActiveStroke = false
+    override fun stylusOverlayOwnsSurface(): Boolean = stylusActiveStroke
+
+    override fun stylusOverlayShow() {
+        val so = stylusOverlay ?: return
+        // StylusView IS the primary surface now; visibility is permanent. Just
+        // attach the listener that drains finished strokes for Lua to persist.
+        if (!stylusListenerAttached) {
+            so.setStrokeListener(object : org.koreader.launcher.device.sony.StylusView.StrokeListener {
+                override fun onStrokeFinished(points: MutableList<android.graphics.PointF>) {
+                    val sb = StringBuilder(points.size * 12)
+                    for (p in points) {
+                        if (sb.isNotEmpty()) sb.append(',')
+                        sb.append(p.x.toInt()).append(',').append(p.y.toInt())
+                    }
+                    pendingStrokes.offer(sb.toString())
+                }
+            })
+            stylusListenerAttached = true
+        }
+    }
+
+    override fun stylusOverlayHide() {
+        // No-op: the StylusView is the primary SurfaceView on Sony, we don't
+        // hide it. The listener stays attached.
+    }
+
+    override fun stylusOverlayClear() {
+        val so = stylusOverlay ?: return
+        runOnUiThread { so.clear() }
+        pendingStrokes.clear()
+    }
+
+    override fun stylusOverlayPollStroke(): String = pendingStrokes.poll() ?: ""
+
+    override fun stylusOverlaySetPenWidth(widthPx: Float) {
+        stylusOverlay?.setPenWidth(widthPx)
+    }
+
+    override fun stylusOverlayInjectEvent(action: Int, x: Float, y: Float, erase: Boolean) {
+        val so = stylusOverlay ?: return
+        // Mark "Java owns the surface" from DOWN until UP/CANCEL so that
+        // KOReader's framebuffer_android skips its ANativeWindow_lock/blit
+        // during the stroke. Pen strokes go through DHW + the overlay's
+        // userspace render only; eraser strokes need KOReader's own refresh
+        // path to show the erased regions immediately, so we do NOT gate
+        // the framebuffer during an eraser stroke.
+        if (!erase) {
+            when (action) {
+                android.view.MotionEvent.ACTION_DOWN  -> stylusActiveStroke = true
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL,
+                android.view.MotionEvent.ACTION_POINTER_UP -> stylusActiveStroke = false
+            }
+        } else {
+            stylusActiveStroke = false
+        }
+        so.injectStylusEvent(action, x, y, erase)
+    }
 
     override fun enableFrontlightSwitch(): Boolean {
         return device.lights.enableFrontlightSwitch(this) == 1

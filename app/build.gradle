@@ -30,7 +30,10 @@ android {
     sourceSets {
         main {
             assets.srcDirs = [ '../assets', assetsPath ]
-            jniLibs.srcDirs = [ libsPath ]
+            // libsPath holds koreader-base cross-compiled libs; also include
+            // the in-tree jniLibs/ so vendor-supplied .so files (e.g.
+            // libSystemUtil.so for Sony DPT Direct Handwriting) reach the APK.
+            jniLibs.srcDirs = [ libsPath, 'src/main/jniLibs' ]
         }
     }
 
