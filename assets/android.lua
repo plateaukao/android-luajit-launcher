@@ -2552,6 +2552,83 @@ local function run(android_app_state)
         end)
     end
 
+    --- Supernote Manta firmware-side stylus ink.
+    -- The Supernote firmware draws stroke pixels directly to the EPDC
+    -- overlay via the `service_myservice` binder; the app only configures
+    -- the pen + tells the firmware which screen areas must skip ink. All
+    -- no-ops on devices without that binder, so it's safe to call
+    -- unconditionally from the pencil plugin.
+    android.supernoteInkAvailable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "supernoteInkAvailable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    --- Configure the firmware pen.
+    -- @int pen_type   firmware pen code (10 needle, 16 ink, 11 mark, 15 calligraphy)
+    -- @int size_emr   EMR pen width (firmware-native units, e.g. 1000 ~ medium ink)
+    -- @int color      firmware color (0 black, -101 dgray, -102 gray, 254 light)
+    android.supernoteInkSetPen = function(pen_type, size_emr, color)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "supernoteInkSetPen",
+                "(III)V",
+                ffi.new("int32_t", pen_type),
+                ffi.new("int32_t", size_emr),
+                ffi.new("int32_t", color)
+            )
+        end)
+    end
+
+    --- Switch the firmware to eraser feedback. The actual stroke removal
+    -- is done by KOReader's own eraser logic; this just gives the user
+    -- visual feedback of the eraser tip while it moves.
+    android.supernoteInkSetEraser = function(rectangular, size_emr)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "supernoteInkSetEraser",
+                "(ZI)V",
+                ffi.new("int32_t", rectangular and 1 or 0),
+                ffi.new("int32_t", size_emr)
+            )
+        end)
+    end
+
+    --- Clear the EPDC ink overlay. Call after KOReader has baked the
+    -- finished stroke into Screen.bb so the firmware's transient ink
+    -- doesn't double-print on top of the persistent stroke.
+    android.supernoteInkClearAll = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "supernoteInkClearAll",
+                "()V"
+            )
+        end)
+    end
+
+    --- Toggle the "no ink anywhere on screen" guard. Set true while a
+    -- menu / dialog / overlay is up so taps in those areas don't paint
+    -- stray firmware ink; set false to re-enable ink everywhere.
+    android.supernoteInkSetFullScreenDisable = function(enable)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "supernoteInkSetFullScreenDisable",
+                "(Z)V",
+                ffi.new("int32_t", enable and 1 or 0)
+            )
+        end)
+    end
+
     android.runTest = function()
         JNI:context(android.app.activity.vm, function(jni)
             jni:callVoidMethod(

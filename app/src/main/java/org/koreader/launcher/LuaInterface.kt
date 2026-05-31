@@ -30,6 +30,15 @@ interface LuaInterface {
     /** True while the StylusView is rendering and KOReader native should NOT
      *  commit page buffers (otherwise it wipes Java-rendered strokes). */
     fun stylusOverlayOwnsSurface(): Boolean
+    /* Supernote Manta firmware-side stylus ink (`service_myservice` binder).
+     * The firmware paints stroke pixels straight into the EPDC overlay; the
+     * app just configures the pen and tells the firmware which screen areas
+     * must not receive ink. No-op on non-Supernote Android. */
+    fun supernoteInkAvailable(): Boolean
+    fun supernoteInkSetPen(type: Int, sizeEmr: Int, color: Int)
+    fun supernoteInkSetEraser(rectangular: Boolean, sizeEmr: Int)
+    fun supernoteInkClearAll()
+    fun supernoteInkSetFullScreenDisable(enable: Boolean)
     fun enableFrontlightSwitch(): Boolean
     fun extractAssets(): Boolean
     fun getBatteryLevel(): Int

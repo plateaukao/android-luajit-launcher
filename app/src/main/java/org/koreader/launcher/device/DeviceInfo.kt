@@ -144,6 +144,7 @@ object DeviceInfo {
         SONY_CP1,
         SONY_RP1,
         STORYTEL_READER2,
+        SUPERNOTE_MANTA,
         TAGUS_GEA,
         TOLINO,
         TOLINO_EPOS1,
@@ -637,6 +638,17 @@ object DeviceInfo {
             // Sony DPT-RP1
             MANUFACTURER == "sony" && MODEL == "dpt-rp1"
             -> Id.SONY_RP1
+
+            // Supernote (Ratta A5X2 family — Manta, Nomad, etc.). Build
+            // properties on Nomad: MANUFACTURER=supernote MODEL="supernote nomad".
+            // Stylus integration is gated by the service_myservice binder at
+            // runtime (see SupernoteInk), so the ID is informational — we
+            // collapse the family under SUPERNOTE_MANTA for now.
+            (MANUFACTURER == "ratta" || BRAND == "supernote" || MANUFACTURER == "supernote")
+            && (MODEL.contains("manta") || PRODUCT.contains("manta")
+                || MODEL.contains("nomad") || PRODUCT.contains("nomad")
+                || MODEL.contains("a5x2") || PRODUCT.contains("a5x2"))
+            -> Id.SUPERNOTE_MANTA
 
             // Storytel Reader 2
             MANUFACTURER == "storytel" && MODEL == "reader 2"

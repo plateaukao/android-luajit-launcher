@@ -121,6 +121,11 @@ class MainActivity : NativeActivity(), LuaInterface,
         // reachable but its native methods throw silently — DHW no-ops and
         // strokes fall back to the slow userspace path.
         org.koreader.launcher.device.sony.SonyDhw.setContext(this)
+        // Supernote Manta firmware-side ink: the SupernoteInk object needs
+        // a Context to look up the "eink" system service for the full-UI
+        // auto-refresh toggle. The binder lookup itself doesn't, but we
+        // pass it here regardless so the same lifecycle as SonyDhw applies.
+        org.koreader.launcher.device.supernote.SupernoteInk.setContext(this)
         assets = Assets()
         device = Device(this)
         timeout = Timeout()
@@ -193,6 +198,22 @@ class MainActivity : NativeActivity(), LuaInterface,
         super.onResume()
         device.epd.resume()
         timeout.onResume(this)
+        // Supernote: claim ownership of the firmware ink overlay while we're
+        // foregrounded. sendWriteAppInfo tells `service_myservice` to route
+        // pen events to us; enableFullUiAuto(true) lets ink paint everywhere
+        // on screen, not just in the firmware's whitelisted apps. Both are
+        // safe no-ops when the binder / eink service isn't present.
+        val ink = org.koreader.launcher.device.supernote.SupernoteInk
+        if (ink.isAvailable()) {
+            ink.sendWriteAppInfo()
+            ink.enableFullUiAuto(true)
+            // Until the pencil plugin sets an actual pen via JNI, gate ink to
+            // nothing so taps in menus don't paint stray dots. The plugin
+            // re-enables full-screen ink in setupPenInput().
+            val w = getScreenWidth()
+            val h = getScreenHeight()
+            if (w > 0 && h > 0) ink.setFullScreenDisable(w, h)
+        }
         isResumed = true
     }
 
@@ -201,6 +222,15 @@ class MainActivity : NativeActivity(), LuaInterface,
         super.onPause()
         device.epd.pause()
         timeout.onPause(this)
+        // Supernote: release the firmware ink path so a backgrounded KOReader
+        // doesn't keep painting ink under whatever app is now on top.
+        val ink = org.koreader.launcher.device.supernote.SupernoteInk
+        if (ink.isAvailable()) {
+            val w = getScreenWidth()
+            val h = getScreenHeight()
+            if (w > 0 && h > 0) ink.setFullScreenDisable(w, h)
+            ink.enableFullUiAuto(false)
+        }
         isResumed = false
         intent = null
     }
@@ -440,6 +470,32 @@ class MainActivity : NativeActivity(), LuaInterface,
 
     override fun stylusOverlaySetPenWidth(widthPx: Float) {
         stylusOverlay?.setPenWidth(widthPx)
+    }
+
+    /* Supernote Manta firmware ink: pencil.koplugin drives these to
+     * configure the EPDC pen overlay. All become no-ops on devices where
+     * the service_myservice binder is absent. */
+    override fun supernoteInkAvailable(): Boolean =
+        org.koreader.launcher.device.supernote.SupernoteInk.isAvailable()
+
+    override fun supernoteInkSetPen(type: Int, sizeEmr: Int, color: Int) =
+        org.koreader.launcher.device.supernote.SupernoteInk.setPen(type, sizeEmr, color)
+
+    override fun supernoteInkSetEraser(rectangular: Boolean, sizeEmr: Int) =
+        org.koreader.launcher.device.supernote.SupernoteInk.setEraser(rectangular, sizeEmr)
+
+    override fun supernoteInkClearAll() =
+        org.koreader.launcher.device.supernote.SupernoteInk.clearAll()
+
+    override fun supernoteInkSetFullScreenDisable(enable: Boolean) {
+        val ink = org.koreader.launcher.device.supernote.SupernoteInk
+        if (enable) {
+            val w = getScreenWidth()
+            val h = getScreenHeight()
+            if (w > 0 && h > 0) ink.setFullScreenDisable(w, h)
+        } else {
+            ink.clearDisableAreas()
+        }
     }
 
     override fun stylusOverlayInjectEvent(action: Int, x: Float, y: Float, erase: Boolean) {
