@@ -22,7 +22,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.koreader.launcher.device.Device
-import org.koreader.launcher.device.DeviceInfo
+import org.koreader.launcher.device.StylusBridge
 import org.koreader.launcher.dialog.LightDialog
 import org.koreader.launcher.extensions.*
 import java.io.File
@@ -56,24 +56,7 @@ class MainActivity : NativeActivity(), LuaInterface,
     private var splashScreen: Boolean = true
 
     // surface used on devices that need a view
-    private var view: SurfaceView? = null
-    // On Sony DPT we stack two SurfaceViews matching sony_draw:
-    //   - `view` (NativeSurfaceView) on the bottom: KOReader's native page
-    //     renderer binds ANativeWindow to its Surface.
-    //   - `stylusOverlay` (StylusView) on top with setZOrderMediaOverlay,
-    //     TRANSLUCENT format. Its Surface is NOT bound to ANativeWindow, so
-    //     SurfaceHolder.lockCanvas works — that's how stroke pixels reach
-    //     the EPD via NOCONVERT_DU, and how DHW kernel pixels are
-    //     preserved between segments.
-    private var stylusOverlay: org.koreader.launcher.device.sony.StylusView? = null
-    // On Onyx Boox we stack a transparent overlay SurfaceView purely to host
-    // the onyxsdk-pen TouchHelper (the SDK renders ink to the EPD raw layer;
-    // this view is its input/limit host). null on every other device.
-    private var onyxOverlay: SurfaceView? = null
-    // On Huawei MatePad Paper we stack an android.eink.view.HWSurfaceView on top
-    // (constructed reflectively by HuaweiAhw). The firmware paints Auto-HandWrite
-    // ink straight onto it; null on every other device.
-    private var huaweiOverlay: SurfaceView? = null
+    private var view: NativeSurfaceView? = null
     private class NativeSurfaceView(context: Context): SurfaceView(context),
         SurfaceHolder.Callback {
         init { holder.addCallback(this) }
@@ -123,21 +106,9 @@ class MainActivity : NativeActivity(), LuaInterface,
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Give SonyDhw a Context so its loader can extract
-        // /system/lib/libSystemUtil.so to filesDir before any DHW reflection
-        // call. Without the .so loaded, Sony's framework SystemUtil class is
-        // reachable but its native methods throw silently — DHW no-ops and
-        // strokes fall back to the slow userspace path.
-        org.koreader.launcher.device.sony.SonyDhw.setContext(this)
-        // Supernote Manta firmware-side ink: the SupernoteInk object needs
-        // a Context to look up the "eink" system service for the full-UI
-        // auto-refresh toggle. The binder lookup itself doesn't, but we
-        // pass it here regardless so the same lifecycle as SonyDhw applies.
-        org.koreader.launcher.device.supernote.SupernoteInk.setContext(this)
-        // Onyx Boox stylus: the OnyxScribble wrapper needs a Context for the
-        // EpdController finger-touch-disable calls and for the SDK init. Safe
-        // no-op on non-Onyx (every call is gated on Build.MANUFACTURER).
-        org.koreader.launcher.device.onyx.OnyxScribble.setContext(this)
+        // Vendor stylus integrations (Sony DHW, Supernote ink, Onyx scribble,
+        // Huawei AHW) live behind StylusBridge; hand out the Context first.
+        StylusBridge.init(this)
         assets = Assets()
         device = Device(this)
         timeout = Timeout()
@@ -150,25 +121,12 @@ class MainActivity : NativeActivity(), LuaInterface,
         // Window background must be black for vertical and horizontal lines to be visible
         window.setBackgroundDrawableResource(android.R.color.black)
 
-        // Onyx Boox renders in native-content mode (OnyxEPDController.needsView
-        // == false), but the onyxsdk-pen TouchHelper needs a host View. So when
-        // the Onyx pen SDK is present we force the view path and stack a
-        // transparent overlay SurfaceView (same arrangement as Sony).
-        val onyxStylus = org.koreader.launcher.device.onyx.OnyxScribble.isAvailable()
-        val huaweiAhw = DeviceInfo.ID == DeviceInfo.Id.HUAWEI_MATEPAD_PAPER &&
-            org.koreader.launcher.device.huawei.HuaweiAhw.isAvailable()
-
-        val surfaceKind: String = if (device.needsView || onyxStylus || huaweiAhw) {
+        val surfaceKind: String = if (device.needsView || StylusBridge.needsSurfaceView()) {
             view = NativeSurfaceView(this)
 
-            if (DeviceInfo.ID == DeviceInfo.Id.SONY_CP1 || onyxStylus || huaweiAhw) {
-                // Sony DPT / Onyx: native surface stays at default Z (punches
-                // hole, visible through window). The stylus overlay sits ON TOP
-                // with TRANSLUCENT format so transparent pixels let the page
-                // show through. On Sony the overlay's Surface (not bound to
-                // ANativeWindow) is where lockCanvas strokes land; on Onyx the
-                // overlay is just the SDK's input/limit host while the SDK
-                // paints ink on the EPD raw layer.
+            if (StylusBridge.wantsNativeSurfaceDefaultZ()) {
+                // Native surface stays at default Z (punches a hole, visible
+                // through the window); the vendor stylus overlay sits on top.
                 view?.holder?.setFormat(PixelFormat.TRANSPARENT)
             } else {
                 // The following two lines brings SurfaceView to "top" in order for NGL4 refresh to work, should be compatible with other controllers
@@ -178,59 +136,7 @@ class MainActivity : NativeActivity(), LuaInterface,
 
             window.takeSurface(null)
             view?.holder?.addCallback(this)
-
-            if (DeviceInfo.ID == DeviceInfo.Id.SONY_CP1) {
-                stylusOverlay = org.koreader.launcher.device.sony.StylusView(this)
-                stylusOverlay?.setZOrderOnTop(true)
-                stylusOverlay?.holder?.setFormat(PixelFormat.TRANSLUCENT)
-                val frame = android.widget.FrameLayout(this)
-                val lp = android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT)
-                frame.addView(view, lp)
-                frame.addView(stylusOverlay, lp)
-                setContentView(frame)
-                Log.i(tag, "Sony: StylusView ZOnTop, NativeSurfaceView default Z")
-            } else if (onyxStylus) {
-                onyxOverlay = SurfaceView(this)
-                onyxOverlay?.setZOrderOnTop(true)
-                onyxOverlay?.holder?.setFormat(PixelFormat.TRANSLUCENT)
-                val frame = android.widget.FrameLayout(this)
-                val lp = android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT)
-                frame.addView(view, lp)
-                frame.addView(onyxOverlay, lp)
-                setContentView(frame)
-                onyxOverlay?.let {
-                    org.koreader.launcher.device.onyx.OnyxScribble.attach(this, it)
-                }
-                Log.i(tag, "Onyx: scribble overlay ZOnTop, NativeSurfaceView default Z")
-            } else if (huaweiAhw) {
-                // Huawei MatePad Paper: native page surface at default Z (visible
-                // through the window), the firmware Auto-HandWrite HWSurfaceView
-                // stacked ON TOP with TRANSLUCENT format so the page shows through
-                // and the firmware paints ink onto the overlay.
-                val ov = org.koreader.launcher.device.huawei.HuaweiAhw.createOverlay(this)
-                if (ov is SurfaceView) {
-                    ov.setZOrderOnTop(true)
-                    ov.holder?.setFormat(PixelFormat.TRANSLUCENT)
-                    huaweiOverlay = ov
-                    val frame = android.widget.FrameLayout(this)
-                    val lp = android.widget.FrameLayout.LayoutParams(
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT)
-                    frame.addView(view, lp)
-                    frame.addView(ov, lp)
-                    setContentView(frame)
-                    Log.i(tag, "Huawei: HWSurfaceView AHW overlay ZOnTop, NativeSurfaceView default Z")
-                } else {
-                    setContentView(view)
-                    Log.w(tag, "Huawei: HWSurfaceView overlay unavailable, no AHW")
-                }
-            } else {
-                setContentView(view)
-            }
+            setContentView(StylusBridge.buildContentView(this, view!!))
             "SurfaceView"
         } else {
             "Native Content"
@@ -255,25 +161,7 @@ class MainActivity : NativeActivity(), LuaInterface,
         super.onResume()
         device.epd.resume()
         timeout.onResume(this)
-        // Supernote: claim ownership of the firmware ink overlay while we're
-        // foregrounded. sendWriteAppInfo tells `service_myservice` to route
-        // pen events to us; enableFullUiAuto(true) lets ink paint everywhere
-        // on screen, not just in the firmware's whitelisted apps. Both are
-        // safe no-ops when the binder / eink service isn't present.
-        val ink = org.koreader.launcher.device.supernote.SupernoteInk
-        if (ink.isAvailable()) {
-            ink.sendWriteAppInfo()
-            ink.enableFullUiAuto(true)
-            // Until the pencil plugin sets an actual pen via JNI, gate ink to
-            // nothing so taps in menus don't paint stray dots. The plugin
-            // re-enables full-screen ink in setupPenInput().
-            val w = getScreenWidth()
-            val h = getScreenHeight()
-            if (w > 0 && h > 0) ink.setFullScreenDisable(w, h)
-        }
-        // Onyx: re-assert raw drawing if the pencil plugin had it active before
-        // we were backgrounded.
-        org.koreader.launcher.device.onyx.OnyxScribble.onActivityResume()
+        StylusBridge.onResume(getScreenWidth(), getScreenHeight())
         isResumed = true
     }
 
@@ -282,18 +170,7 @@ class MainActivity : NativeActivity(), LuaInterface,
         super.onPause()
         device.epd.pause()
         timeout.onPause(this)
-        // Supernote: release the firmware ink path so a backgrounded KOReader
-        // doesn't keep painting ink under whatever app is now on top.
-        val ink = org.koreader.launcher.device.supernote.SupernoteInk
-        if (ink.isAvailable()) {
-            val w = getScreenWidth()
-            val h = getScreenHeight()
-            if (w > 0 && h > 0) ink.setFullScreenDisable(w, h)
-            ink.enableFullUiAuto(false)
-        }
-        // Onyx: drop out of raw drawing so the screen can refresh normally
-        // while we're backgrounded (remembering intent for resume).
-        org.koreader.launcher.device.onyx.OnyxScribble.onActivityPause()
+        StylusBridge.onPause(getScreenWidth(), getScreenHeight())
         isResumed = false
         intent = null
     }
@@ -386,9 +263,7 @@ class MainActivity : NativeActivity(), LuaInterface,
     /* Called when the activity is going to be destroyed */
     public override fun onDestroy() {
         Log.v(tag, "onDestroy()")
-        // Onyx: release the TouchHelper raw-drawing resources and unlock the
-        // screen so the EPD can refresh after we exit.
-        org.koreader.launcher.device.onyx.OnyxScribble.close()
+        StylusBridge.onDestroy()
         unregisterReceiver(event)
         super.onDestroy()
     }
@@ -501,49 +376,22 @@ class MainActivity : NativeActivity(), LuaInterface,
         org.koreader.launcher.device.sony.SonyDhw.clearArea()
 
     // --- Sony stylus overlay (transparent SurfaceView ported from sony_draw) ---
-    private val pendingStrokes = java.util.concurrent.ConcurrentLinkedQueue<String>()
-    private var stylusListenerAttached = false
+    override fun stylusOverlayAvailable(): Boolean = StylusBridge.overlayAvailable()
 
-    override fun stylusOverlayAvailable(): Boolean = stylusOverlay != null
+    override fun stylusOverlayOwnsSurface(): Boolean = StylusBridge.overlayOwnsSurface()
 
-    @Volatile private var stylusActiveStroke = false
-    override fun stylusOverlayOwnsSurface(): Boolean = stylusActiveStroke
-
-    override fun stylusOverlayShow() {
-        val so = stylusOverlay ?: return
-        // StylusView IS the primary surface now; visibility is permanent. Just
-        // attach the listener that drains finished strokes for Lua to persist.
-        if (!stylusListenerAttached) {
-            so.setStrokeListener(object : org.koreader.launcher.device.sony.StylusView.StrokeListener {
-                override fun onStrokeFinished(points: MutableList<android.graphics.PointF>) {
-                    val sb = StringBuilder(points.size * 12)
-                    for (p in points) {
-                        if (sb.isNotEmpty()) sb.append(',')
-                        sb.append(p.x.toInt()).append(',').append(p.y.toInt())
-                    }
-                    pendingStrokes.offer(sb.toString())
-                }
-            })
-            stylusListenerAttached = true
-        }
-    }
+    override fun stylusOverlayShow() = StylusBridge.overlayShow()
 
     override fun stylusOverlayHide() {
         // No-op: the StylusView is the primary SurfaceView on Sony, we don't
         // hide it. The listener stays attached.
     }
 
-    override fun stylusOverlayClear() {
-        val so = stylusOverlay ?: return
-        runOnUiThread { so.clear() }
-        pendingStrokes.clear()
-    }
+    override fun stylusOverlayClear() = StylusBridge.overlayClear()
 
-    override fun stylusOverlayPollStroke(): String = pendingStrokes.poll() ?: ""
+    override fun stylusOverlayPollStroke(): String = StylusBridge.overlayPollStroke()
 
-    override fun stylusOverlaySetPenWidth(widthPx: Float) {
-        stylusOverlay?.setPenWidth(widthPx)
-    }
+    override fun stylusOverlaySetPenWidth(widthPx: Float) = StylusBridge.overlaySetPenWidth(widthPx)
 
     /* Supernote Manta firmware ink: pencil.koplugin drives these to
      * configure the EPDC pen overlay. All become no-ops on devices where
@@ -628,26 +476,8 @@ class MainActivity : NativeActivity(), LuaInterface,
     override fun onyxScribbleResetFreeze() =
         org.koreader.launcher.device.onyx.OnyxScribble.resetFreeze()
 
-    override fun stylusOverlayInjectEvent(action: Int, x: Float, y: Float, erase: Boolean) {
-        val so = stylusOverlay ?: return
-        // Mark "Java owns the surface" from DOWN until UP/CANCEL so that
-        // KOReader's framebuffer_android skips its ANativeWindow_lock/blit
-        // during the stroke. Pen strokes go through DHW + the overlay's
-        // userspace render only; eraser strokes need KOReader's own refresh
-        // path to show the erased regions immediately, so we do NOT gate
-        // the framebuffer during an eraser stroke.
-        if (!erase) {
-            when (action) {
-                android.view.MotionEvent.ACTION_DOWN  -> stylusActiveStroke = true
-                android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL,
-                android.view.MotionEvent.ACTION_POINTER_UP -> stylusActiveStroke = false
-            }
-        } else {
-            stylusActiveStroke = false
-        }
-        so.injectStylusEvent(action, x, y, erase)
-    }
+    override fun stylusOverlayInjectEvent(action: Int, x: Float, y: Float, erase: Boolean) =
+        StylusBridge.overlayInjectEvent(action, x, y, erase)
 
     override fun enableFrontlightSwitch(): Boolean {
         return device.lights.enableFrontlightSwitch(this) == 1
