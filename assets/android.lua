@@ -2399,6 +2399,21 @@ local function run(android_app_state)
         end
     end
 
+    --- Rockchip EBC fast-stroke waveform (HyRead M08P / RK3576 & friends).
+    -- Forces the A2 EBC waveform via android.os.EinkManager while a pen stroke
+    -- is in flight (enable=true) and clears it on stroke end (enable=false).
+    -- No-op where the eink system service is absent.
+    android.einkStrokeFast = function(enable)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "einkStrokeFast",
+                "(Z)V",
+                ffi.new("int32_t", enable and 1 or 0)
+            )
+        end)
+    end
+
     --- Sony DPT Direct-Handwriting (kernel low-latency pen path).
     -- All no-ops on non-Sony Android devices.
     android.stylusDhwAvailable = function()
@@ -2626,6 +2641,195 @@ local function run(android_app_state)
                 "(Z)V",
                 ffi.new("int32_t", enable and 1 or 0)
             )
+        end)
+    end
+
+    --- Huawei MatePad Paper firmware Auto-HandWrite (android.eink.* framework).
+    -- The firmware paints stylus ink onto an HWSurfaceView overlay at hardware
+    -- speed and reports captured points back via IAhwTouchListener; the pencil
+    -- plugin drains finished strokes via huaweiAhwPollStroke, bakes them into
+    -- Screen.bb, then clears the overlay. All no-ops on non-Huawei devices.
+    android.huaweiAhwAvailable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "huaweiAhwAvailable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    --- Turn on firmware Auto-HandWrite capture+paint for the pen tip.
+    -- Returns true once active. Idempotent and safe to retry — the overlay's
+    -- FB surface may not exist until its surfaceCreated fires.
+    android.huaweiAhwEnable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "huaweiAhwEnable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    android.huaweiAhwDisable = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "huaweiAhwDisable", "()V")
+        end)
+    end
+
+    --- Set the firmware pen for the live in-stroke preview.
+    -- @number width_px pen stroke width in pixels
+    -- @int color ARGB color int (firmware is grayscale; preview is black/gray)
+    android.huaweiAhwSetPen = function(width_px, color)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "huaweiAhwSetPen",
+                "(FI)V",
+                ffi.new("float", width_px),
+                ffi.new("int32_t", color)
+            )
+        end)
+    end
+
+    --- Clear the firmware ink overlay (after KOReader bakes the stroke).
+    android.huaweiAhwClear = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "huaweiAhwClear", "()V")
+        end)
+    end
+
+    --- Pull one completed stroke ("x1,y1,x2,y2,..." or ""). Drain until "".
+    android.huaweiAhwPollStroke = function()
+        return JNI:context(android.app.activity.vm, function(jni)
+            local s = jni:callObjectMethod(
+                android.app.activity.clazz,
+                "huaweiAhwPollStroke",
+                "()Ljava/lang/String;"
+            )
+            return jni:to_string(s)
+        end)
+    end
+
+    --- Live pen state for the hold-to-picker gesture: "down,x,y,maxDisp" or "up".
+    -- The firmware consumes the stylus, so the plugin can't see the pen-hold via
+    -- its normal input path; it polls this instead to drive the picker timer.
+    android.huaweiAhwPollPenState = function()
+        return JNI:context(android.app.activity.vm, function(jni)
+            local s = jni:callObjectMethod(
+                android.app.activity.clazz,
+                "huaweiAhwPollPenState",
+                "()Ljava/lang/String;"
+            )
+            return jni:to_string(s)
+        end)
+    end
+
+    --- Drop the in-flight stroke (a hold that opened the picker, not ink) and
+    -- wipe the firmware dot it painted.
+    android.huaweiAhwDropCurrentStroke = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "huaweiAhwDropCurrentStroke", "()V")
+        end)
+    end
+
+    --- Onyx Boox stylus raw drawing (onyxsdk-pen TouchHelper).
+    -- The SDK paints live ink on the EPD raw layer at sub-frame latency; the
+    -- pencil plugin drains finished strokes via onyxScribblePollStroke and
+    -- bakes them into Screen.bb for persistence. All no-ops on non-Onyx.
+    android.onyxScribbleAvailable = function()
+        local result = false
+        JNI:context(android.app.activity.vm, function(jni)
+            result = jni:callBooleanMethod(
+                android.app.activity.clazz,
+                "onyxScribbleAvailable",
+                "()Z"
+            )
+        end)
+        return result
+    end
+
+    --- Enter raw scribble mode (ink flows, normal refresh freezes).
+    android.onyxScribbleEnable = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "onyxScribbleEnable", "()V")
+        end)
+    end
+
+    --- Leave raw scribble mode.
+    android.onyxScribbleDisable = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "onyxScribbleDisable", "()V")
+        end)
+    end
+
+    --- Set the SDK stroke width in pixels.
+    android.onyxScribbleSetPenWidth = function(width_px)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "onyxScribbleSetPenWidth",
+                "(F)V",
+                ffi.new("float", width_px)
+            )
+        end)
+    end
+
+    --- Set the SDK stroke style (0 fountain, 1 pencil).
+    android.onyxScribbleSetStrokeStyle = function(style)
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(
+                android.app.activity.clazz,
+                "onyxScribbleSetStrokeStyle",
+                "(I)V",
+                ffi.new("int32_t", style)
+            )
+        end)
+    end
+
+    --- Pull one completed pen stroke as "x,y;x,y;..." (or "" when drained).
+    android.onyxScribblePollStroke = function()
+        return JNI:context(android.app.activity.vm, function(jni)
+            local s = jni:callObjectMethod(
+                android.app.activity.clazz,
+                "onyxScribblePollStroke",
+                "()Ljava/lang/String;"
+            )
+            return jni:to_string(s)
+        end)
+    end
+
+    --- Pull one completed eraser stroke as "x,y;x,y;..." (or "" when drained).
+    android.onyxScribblePollErase = function()
+        return JNI:context(android.app.activity.vm, function(jni)
+            local s = jni:callObjectMethod(
+                android.app.activity.clazz,
+                "onyxScribblePollErase",
+                "()Ljava/lang/String;"
+            )
+            return jni:to_string(s)
+        end)
+    end
+
+    --- Flush the raw ink layer and re-enter raw mode, so KOReader's repaint
+    -- (Screen.bb with the baked stroke) becomes the source of truth.
+    android.onyxScribbleClear = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "onyxScribbleClear", "()V")
+        end)
+    end
+
+    --- Light per-stroke commit: briefly drop the SDK raw render so the EPD
+    -- shows KOReader's just-baked stroke, then resume raw rendering. Call
+    -- after baking + partial-refreshing a finished stroke.
+    android.onyxScribbleResetFreeze = function()
+        JNI:context(android.app.activity.vm, function(jni)
+            jni:callVoidMethod(android.app.activity.clazz, "onyxScribbleResetFreeze", "()V")
         end)
     end
 

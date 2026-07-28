@@ -14,6 +14,9 @@ interface LuaInterface {
     fun dumpLogs()
     fun einkUpdate(mode: Int)
     fun einkUpdate(mode: Int, delay: Long, x: Int, y: Int, width: Int, height: Int)
+    /** Rockchip EBC: force the A2 waveform for a pen stroke (enable=true) or
+     *  clear the force (enable=false). No-op on non-rk30sdk devices. */
+    fun einkStrokeFast(enable: Boolean)
     fun stylusDhwAvailable(): Boolean
     fun stylusDhwEnable()
     fun stylusDhwDisable()
@@ -39,6 +42,33 @@ interface LuaInterface {
     fun supernoteInkSetEraser(rectangular: Boolean, sizeEmr: Int)
     fun supernoteInkClearAll()
     fun supernoteInkSetFullScreenDisable(enable: Boolean)
+    /* Huawei MatePad Paper firmware Auto-HandWrite (android.eink.* boot-classpath
+     * framework). The firmware paints stylus ink to an HWSurfaceView overlay at
+     * hardware speed and reports captured points back via IAhwTouchListener; the
+     * app drains finished strokes (huaweiAhwPollStroke), bakes them into Screen.bb,
+     * then clears the overlay. No-op on non-Huawei Android. */
+    fun huaweiAhwAvailable(): Boolean
+    fun huaweiAhwEnable(): Boolean
+    fun huaweiAhwDisable()
+    fun huaweiAhwSetPen(widthPx: Float, color: Int)
+    fun huaweiAhwClear()
+    fun huaweiAhwPollStroke(): String
+    /** Live pen state for the hold-to-picker gesture: "down,x,y,maxDisp" or "up". */
+    fun huaweiAhwPollPenState(): String
+    /** Drop the in-flight stroke (a hold that opened the picker) + wipe its dot. */
+    fun huaweiAhwDropCurrentStroke()
+    /* Onyx Boox stylus raw drawing (onyxsdk-pen TouchHelper). The SDK paints
+     * live ink on the EPD raw layer; the app drains finished strokes via
+     * onyxScribblePollStroke and bakes them into Screen.bb. No-op on non-Onyx. */
+    fun onyxScribbleAvailable(): Boolean
+    fun onyxScribbleEnable()
+    fun onyxScribbleDisable()
+    fun onyxScribbleSetPenWidth(widthPx: Float)
+    fun onyxScribbleSetStrokeStyle(style: Int)
+    fun onyxScribblePollStroke(): String
+    fun onyxScribblePollErase(): String
+    fun onyxScribbleClear()
+    fun onyxScribbleResetFreeze()
     fun enableFrontlightSwitch(): Boolean
     fun extractAssets(): Boolean
     fun getBatteryLevel(): Int

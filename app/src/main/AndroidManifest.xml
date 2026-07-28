@@ -3,6 +3,12 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The Onyx pen SDK and its transitive onyxsdk-* libs declare minSdk
+         19-23, but the launcher targets API 18 for older e-readers. The SDK is
+         only ever used on Onyx hardware (all API 23+), so override every onyx
+         library's minSdk floor and keep the app's own. -->
+    <uses-sdk tools:overrideLibrary="com.onyx.android.sdk.pen, com.onyx.android.sdk, com.onyx.android.sdk.device, com.onyx.android.sdk.commons.io" />
+
     <!-- only used by application stores, to filter the app on unsupported devices -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -32,7 +38,8 @@
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        tools:replace="android:allowBackup,android:label">
         <meta-data android:name="android.max_aspect" android:value="3.1" />
         <activity
             android:name=".MainActivity"

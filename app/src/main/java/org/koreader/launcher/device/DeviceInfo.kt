@@ -61,6 +61,7 @@ object DeviceInfo {
         HISENSE_TOUCH_LITE,
         HYREAD_GAZE_NOTE,
         HYREAD_GAZE_NOTE_CC,
+        HYREAD_M08P,
         HYREAD_MINI6,
         IFLYTEK_R3,
         INKBOOK,
@@ -141,6 +142,7 @@ object DeviceInfo {
         ONYX_TAB_ULTRA_C_PRO,
         PUBU_PUBOOK,
         RIDI_PAPER_3,
+        HUAWEI_MATEPAD_PAPER,
         SONY_CP1,
         SONY_RP1,
         STORYTEL_READER2,
@@ -298,6 +300,10 @@ object DeviceInfo {
             // Hyread Gaze Note Plus CC
             MANUFACTURER == "hyread" && MODEL == "k08cc"
             -> Id.HYREAD_GAZE_NOTE_CC
+
+            // Hyread M08P (RK3576 e-book, Wacom EMR stylus)
+            MANUFACTURER == "hyread" && MODEL == "m08p"
+            -> Id.HYREAD_M08P
 
             // Hyread Mini 6
             MANUFACTURER == "hyread" && MODEL == "k06nu"
@@ -630,6 +636,13 @@ object DeviceInfo {
             // Ridi Paper 3
             BRAND == "ridi" && MODEL == "ridipaper" && PRODUCT == "rp1"
             -> Id.RIDI_PAPER_3
+
+            // Huawei MatePad Paper (HMW-W09 / HMW-W19, Kirin 820E e-ink).
+            // Stylus ink uses the firmware Auto-HandWrite path, gated at runtime
+            // by HuaweiAhw.isAvailable() (android.eink.* present), so the ID just
+            // marks it as e-ink and selects the SurfaceView/overlay path.
+            MANUFACTURER == "huawei" && MODEL.startsWith("hmw")
+            -> Id.HUAWEI_MATEPAD_PAPER
 
             // Sony DPT-CP1
             MANUFACTURER == "sony" && MODEL == "dpt-cp1"

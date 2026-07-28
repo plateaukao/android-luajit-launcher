@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.os.StrictMode
+import androidx.multidex.MultiDex
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -89,9 +91,37 @@ class MainApp : Application() {
         }
     }
 
+    // Legacy multidex: on minSdk < 21 the secondary dex files must be
+    // installed before any of their classes are touched. No-op effect on
+    // API 21+ (ART loads multidex natively).
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        MultiDex.install(this)
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        // Lift Android's hidden-API blacklist so the Onyx pen SDK can reach the
+        // platform's raw-drawing methods (ViewUpdateHelper.setBrushRawDrawing-
+        // Enabled etc.). The lsposed HiddenApiBypass works on API 30 where the
+        // plain VMRuntime.setHiddenApiExemptions reflection is itself blocked.
+        // No-op on non-Onyx — it just removes a restriction nothing else hits.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                HiddenApiBypass.addHiddenApiExemptions("")
+            } catch (t: Throwable) {
+                android.util.Log.w("MainApp", "HiddenApiBypass failed", t)
+            }
+        }
+        // The Onyx SDK's RxManager (used by the pen renderer) needs the app
+        // context initialised before TouchHelper is created. Guarded so it's a
+        // no-op when the SDK classes aren't present / not Onyx.
+        try {
+            com.onyx.android.sdk.rx.RxManager.Builder.initAppContext(this)
+        } catch (t: Throwable) {
+            android.util.Log.d("MainApp", "RxManager init skipped: ${t.javaClass.simpleName}")
+        }
         assets_path = filesDir.absolutePath
         storage_path = Environment.getExternalStorageDirectory().absolutePath
         app_storage_path = String.format("%s%s%s", storage_path, File.separator, NAME.lowercase())

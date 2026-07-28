@@ -17,6 +17,10 @@ android {
         versionName versName
         minSdkVersion rootProject.ext.minSdk
         targetSdkVersion rootProject.ext.targetSdk
+        // The Onyx pen SDK (+ fst, joda-time, fastjson2, mmkv) pushes the app
+        // past the 64K method limit. minSdk 18 < 21, so the legacy multidex
+        // runtime loader is required (MultiDex.install in MainApp).
+        multiDexEnabled true
 
         manifestPlaceholders.APP_NAME = projectName
 
@@ -39,6 +43,17 @@ android {
 
     dependenciesInfo {
         includeInApk = false
+    }
+
+    // The Onyx pen SDK (and mmkv) each bundle a libc++_shared.so; keep the
+    // first on the merge path. The onyx AAR also ships a tiny libc++.so that
+    // is a GNU-ld linker script (not a real ELF) — it breaks llvm-strip and
+    // is unused at runtime, so drop it entirely.
+    packaging {
+        jniLibs {
+            pickFirsts += ['**/libc++_shared.so']
+            excludes += ['**/libc++.so']
+        }
     }
 
     buildFeatures {
@@ -134,6 +149,14 @@ android {
 repositories {
     google()
     mavenCentral()
+    // Onyx Boox pen SDK (onyxsdk-pen + onyxsdk-base) lives on Onyx's own
+    // Nexus. It's cleartext http, so allowInsecureProtocol is required.
+    maven {
+        url "http://repo.boox.com/repository/maven-public/"
+        allowInsecureProtocol = true
+    }
+    // Safety net for any transitive Onyx dep published only on JitPack.
+    maven { url "https://jitpack.io" }
 }
 
 dependencies {
@@ -141,4 +164,18 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidx_appcompat_version"
     implementation "androidx.legacy:legacy-support-v4:$androidx_supportv4_version"
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_plugin_version"
+    // Legacy multidex loader for minSdk < 21 (see multiDexEnabled above).
+    implementation "androidx.multidex:multidex:2.0.1"
+    // Required by the Onyx pen SDK: lifts Android's hidden-API blacklist so the
+    // SDK can call android.onyx.ViewUpdateHelper.setBrushRawDrawingEnabled etc.
+    // (core-platform-api, otherwise denied for third-party apps on API 28+).
+    // The plain VMRuntime.setHiddenApiExemptions reflection does NOT work on
+    // API 30; this lsposed lib does. Matches Ethran/notable's working setup.
+    implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
+    // Onyx Boox stylus raw-drawing SDK (TouchHelper / RawInputCallback).
+    // Bundled for all targets but inert on non-Onyx devices: OnyxScribble
+    // gates every call on Build.MANUFACTURER == "onyx" plus a class-presence
+    // probe. 1.4.11 matches Onyx's own OnyxPenDemo and pulls only
+    // onyxsdk-base + fst (no android.support / dbflow).
+    implementation "com.onyx.android.sdk:onyxsdk-pen:1.4.11"
 }

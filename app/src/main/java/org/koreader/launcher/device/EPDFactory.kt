@@ -13,6 +13,8 @@ import org.koreader.launcher.device.epd.OnyxEPDController
 import org.koreader.launcher.device.epd.OldTolinoEPDController
 import org.koreader.launcher.device.epd.NGL4EPDController
 import org.koreader.launcher.device.epd.RK3566EPDController
+import org.koreader.launcher.device.epd.RK3576EPDController
+import org.koreader.launcher.device.epd.HuaweiEPDController
 import org.koreader.launcher.device.epd.sony.SonyEPDController
 
 import java.util.*
@@ -188,6 +190,18 @@ object EPDFactory {
                 -> {
                     logController("Rockchip RK3566")
                     RK3566EPDController()
+                }
+
+                DeviceInfo.Id.HYREAD_M08P,
+                -> {
+                    logController("Rockchip RK3576")
+                    RK3576EPDController()
+                }
+
+                DeviceInfo.Id.HUAWEI_MATEPAD_PAPER,
+                -> {
+                    logController("Huawei e-ink")
+                    HuaweiEPDController()
                 }
 
                 else -> {
