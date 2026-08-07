@@ -11,6 +11,7 @@ class Device(activity: Activity) {
     val product = DeviceInfo.PRODUCT
     val needsWakelocks = DeviceInfo.QUIRK_NEEDS_WAKELOCKS
     val bugLifecycle = DeviceInfo.QUIRK_BROKEN_LIFECYCLE
+    val brokenTouchReport = DeviceInfo.QUIRK_BROKEN_TOUCH_REPORT
     val hasColorScreen = DeviceInfo.HAS_COLOR_SCREEN
 
     val hasEinkSupport = epd.getPlatform() != "none"

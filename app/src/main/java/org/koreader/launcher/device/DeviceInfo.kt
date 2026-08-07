@@ -28,6 +28,7 @@ object DeviceInfo {
 
     // known quirks
     val QUIRK_BROKEN_LIFECYCLE: Boolean
+    val QUIRK_BROKEN_TOUCH_REPORT: Boolean
     val QUIRK_NEEDS_WAKELOCKS: Boolean
     val QUIRK_NO_LIGHTS: Boolean
 
@@ -68,6 +69,7 @@ object DeviceInfo {
         INKBOOKFOCUS,
         INKBOOKFOCUS_PLUS,
         INKPALM_PLUS,
+        IREADER,
         JDREAD,
         LINFINY_ENOTE,
         MEEBOOK_M6,
@@ -75,6 +77,7 @@ object DeviceInfo {
         MEEBOOK_M7,
         MEEBOOK_P6,
         MOAAN_MIX7,
+        MOBISCRIBE_WAVE,
         MOOINKPLUS2C,
         NABUK,
         NOOK,
@@ -190,6 +193,12 @@ object DeviceInfo {
 
         val BOYUE = MANUFACTURER == "boeye" || MANUFACTURER == "boyue"
         val CREMA = BRAND == "crema"
+        // iReader/掌阅 (Zhangyue) e-readers. The whole family runs the same
+        // semi-closed SmartOS ROM, so match broadly across build fields.
+        val IREADER = MANUFACTURER.contains("ireader") || BRAND.contains("ireader")
+            || MANUFACTURER.contains("zhangyue") || BRAND.contains("zhangyue")
+            || PRODUCT.contains("ireader") || DEVICE.contains("ireader")
+            || MODEL.contains("ireader")
 
         ID = when {
 
@@ -329,6 +338,13 @@ object DeviceInfo {
             MANUFACTURER == STR_ROCKCHIP && MODEL == "inkpalmplus"
             -> Id.INKPALM_PLUS
 
+            // iReader/Zhangyue family (Ocean 2, Ocean3/Ocean3 Plus, Smart XS/2/X3...).
+            // The firmware reports ACONFIGURATION_TOUCHSCREEN_NOTOUCH despite a
+            // working touchscreen (koreader#9071, #9154, #10293, #11014), so we
+            // collapse the whole series under one ID for the touch quirk.
+            IREADER
+            -> Id.IREADER
+
             // JDRead1
             MANUFACTURER == "onyx" && MODEL == "jdread"
             -> Id.JDREAD
@@ -356,6 +372,10 @@ object DeviceInfo {
             // Moaan Mix7
             MANUFACTURER == STR_ROCKCHIP && MODEL == "moaanmix7"
             -> Id.MOAAN_MIX7
+
+            // Mobiscribe Wave
+            BRAND == "allwinner" && MODEL == "wave" && DEVICE == "e70p24_android"
+            -> Id.MOBISCRIBE_WAVE
 
             // Mooink Plus 2c
             BRAND == "allwinner" && MODEL == "mooink plus 2c"
@@ -723,6 +743,13 @@ object DeviceInfo {
         // has broken lifecycle
         QUIRK_BROKEN_LIFECYCLE = when (ID) {
             Id.ONYX_POKE2,
+            -> true else -> false
+        }
+
+        // reports ACONFIGURATION_TOUCHSCREEN_NOTOUCH despite having a touchscreen
+        QUIRK_BROKEN_TOUCH_REPORT = when (ID) {
+            Id.IREADER,
+            Id.MOBISCRIBE_WAVE,
             -> true else -> false
         }
 
